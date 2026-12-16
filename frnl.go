@@ -1,49 +1,53 @@
 package frnlgo
 
-import "sync"
+import "strings"
 
-// Listener receives state snapshots on mutation.
-type Listener func(snapshot map[string]any)
-
-// StateStore provides an observable semantic UI state container.
-type StateStore struct {
-	mu        sync.RWMutex
-	state     map[string]any
-	listeners []Listener
+type AccessibilityContract struct {
+	Role      string
+	Label     string
+	Focusable bool
+	Live      string
 }
 
-// NewStateStore creates a new StateStore.
-func NewStateStore() *StateStore {
-	return &StateStore{state: make(map[string]any)}
+func (a AccessibilityContract) Valid() bool {
+	return strings.TrimSpace(a.Role) != "" && strings.TrimSpace(a.Label) != "" &&
+		(a.Live == "" || a.Live == "off" || a.Live == "polite" || a.Live == "assertive")
 }
 
-// Set updates a key and notifies subscribers.
-func (s *StateStore) Set(key string, value any) {
-	s.mu.Lock()
-	s.state[key] = value
-	snap := make(map[string]any, len(s.state))
-	for k, v := range s.state {
-		snap[k] = v
+type FrontendFacade struct {
+	components map[string]string
+	routes     map[string]string
+	themes     map[string]map[string]string
+	active     string
+	mounted    []string
+}
+
+func NewFrontendFacade() *FrontendFacade {
+	return &FrontendFacade{
+		components: map[string]string{},
+		routes:     map[string]string{},
+		themes: map[string]map[string]string{
+			"light": {"bg": "#ffffff", "fg": "#111111"},
+			"dark":  {"bg": "#111111", "fg": "#ffffff"},
+		},
+		active: "light",
 	}
-	listeners := append([]Listener(nil), s.listeners...)
-	s.mu.Unlock()
+}
 
-	for _, l := range listeners {
-		l(snap)
+func (f *FrontendFacade) RegisterComponent(name, version string) { f.components[name] = version }
+func (f *FrontendFacade) HasComponent(name string) bool          { _, ok := f.components[name]; return ok }
+func (f *FrontendFacade) RegisterRoute(path, target string)      { f.routes[strings.Trim(path, "/")] = target }
+func (f *FrontendFacade) Navigate(path string) (string, bool) {
+	t, ok := f.routes[strings.Trim(path, "/")]
+	return t, ok
+}
+func (f *FrontendFacade) SetTheme(name string) bool {
+	if _, ok := f.themes[name]; !ok {
+		return false
 	}
+	f.active = name
+	return true
 }
-
-// Get retrieves a value by key.
-func (s *StateStore) Get(key string) (any, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	v, ok := s.state[key]
-	return v, ok
-}
-
-// Subscribe registers a state change listener.
-func (s *StateStore) Subscribe(l Listener) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.listeners = append(s.listeners, l)
-}
+func (f *FrontendFacade) Token(key string) string { return f.themes[f.active][key] }
+func (f *FrontendFacade) Mount(name string)       { f.mounted = append(f.mounted, name) }
+func (f *FrontendFacade) Mounted() []string       { return f.mounted }
